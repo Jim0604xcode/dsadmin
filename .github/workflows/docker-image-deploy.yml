@@ -1,0 +1,47 @@
+name: Deploy Docker Image to ACR
+
+on:
+  push:
+    branches: ["prod"]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set ACR variables for prod
+        if: github.ref == 'refs/heads/prod'
+        run: |
+          echo "ACR_USERNAME=${{ secrets.PROD_ACR_REGISTRY_USERNAME }}" >> $GITHUB_ENV
+          echo "ACR_PASSWORD=${{ secrets.PROD_ACR_REGISTRY_PW }}" >> $GITHUB_ENV
+          echo "ACR_REPOSITORY_URL=${{ secrets.PROD_ACR_REPOSITORY_URL }}" >> $GITHUB_ENV
+
+      - name: Login to ACR
+        uses: aliyun/acr-login@v1
+        with:
+          login-server: https://${{env.ACR_REPOSITORY_URL}}
+          username: ${{ env.ACR_USERNAME }}
+          password: ${{ env.ACR_PASSWORD }}
+
+      # 关键步骤：启用 QEMU 支持 ARM64 构建
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      # 关键步骤：启用 Buildx（支持多架构）
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Generate timestamp
+        id: timestamp
+        run: echo "TIMESTAMP=$(date +%s)" >> $GITHUB_ENV
+
+      - name: Build the Docker image
+        run: docker build --platform linux/arm64 -t ${{ env.ACR_REPOSITORY_URL }}:${{ env.TIMESTAMP }} .
+
+      - name: Push the Docker image to ACR
+        run: docker push ${{ env.ACR_REPOSITORY_URL }}:${{ env.TIMESTAMP }}
